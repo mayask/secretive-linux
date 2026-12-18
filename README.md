@@ -47,6 +47,19 @@ secretive delete github           # irreversible
 Keys live in `~/.local/share/secretive/keys/NAME.json` (TPM-wrapped blob,
 useless on any other machine) with `NAME.pub` alongside.
 
+## Key manager window (optional)
+
+`gui/secretive-gtk` is a small GTK 4 window to list, create (none / confirm /
+PIN), copy the public key of, and delete keys. It is a Python script on top of
+the distribution's PyGObject (`python3-gobject gtk4` on Fedora,
+`python3-gi gir1.2-gtk-4.0` on Debian), holds no key material, and only runs
+the `secretive` CLI.
+
+```sh
+install -m755 gui/secretive-gtk ~/.local/bin/
+install -Dm644 gui/io.github.mayask.Secretive.desktop ~/.local/share/applications/io.github.mayask.Secretive.desktop
+```
+
 ## Security model
 
 - The private key never leaves the TPM. Stealing the key files gives
