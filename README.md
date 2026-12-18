@@ -33,6 +33,7 @@ distribution with no dependencies.
 | Debian, Ubuntu, Mint, Pop!_OS | `secretive_VERSION_amd64.deb` | `sudo apt install ./secretive_*.deb` |
 | Fedora, RHEL, openSUSE | `secretive-VERSION-1.x86_64.rpm` | `sudo dnf install ./secretive-*.rpm` |
 | Anything else, or no root | `secretive-VERSION-linux-amd64.tar.gz` | `tar xzf secretive-*.tar.gz && secretive-*/install.sh` |
+| Just the CLI | `secretive-linux-amd64` | `install -m755 secretive-linux-amd64 ~/.local/bin/secretive` |
 
 The packages install the agent as a systemd user service enabled for every
 user, the "Secretive" app, and the polkit action. `install.sh` installs into
