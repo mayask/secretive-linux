@@ -5,11 +5,13 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,12 +20,21 @@ import (
 
 const usage = `usage: secretive <command> [arguments]
 
-  agent  [-socket PATH]         run the SSH agent (default $XDG_RUNTIME_DIR/secretive/agent.sock)
-  create [-confirm] [-pin] NAME create a TPM key; -confirm asks before each use,
-                                -pin requires a TPM-enforced PIN for each use
-  list                          list keys
-  pubkey NAME                   print the key in authorized_keys format
-  delete [-f] NAME              permanently destroy a key
+  agent [-socket PATH]       run the SSH agent
+                             (default $XDG_RUNTIME_DIR/secretive/agent.sock)
+  create [options] NAME      create a key in the TPM
+      -algorithm A           ecdsa-p256 (default), ecdsa-p384, rsa-2048
+      -auth A                before each use: none (default), confirm (dialog),
+                             user (password/fingerprint via polkit), pin (TPM PIN)
+      -reuse DURATION        let one authentication cover uses for DURATION (e.g. 5m)
+      -allow-locked          allow use while the desktop session is locked
+  list [-json]               list keys
+  algorithms [-json]         list key types and whether this TPM supports them
+  pubkey NAME                print the key in authorized_keys format
+  rename OLD NEW             rename a key
+  certificate NAME FILE      attach an OpenSSH certificate (offered alongside the key)
+  certificate -remove NAME   detach it
+  delete [-f] NAME           permanently destroy a key
 
 Environment: SECRETIVE_TPM (default /dev/tpmrm0), SSH_ASKPASS.
 `
@@ -43,30 +54,52 @@ func main() {
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	var err error
 	switch cmd {
 	case "agent":
-		fs := newFlags(cmd)
-		socket := fs.String("socket", defaultSocket(), "listen on `PATH`")
+		socket := fs.String("socket", defaultSocket(), "")
 		fs.Parse(args)
 		log.SetFlags(log.LstdFlags)
+		if os.Getenv("JOURNAL_STREAM") != "" {
+			log.SetFlags(0) // journald timestamps already
+		}
 		err = runAgent(*socket)
 	case "create":
-		fs := newFlags(cmd)
-		conf := fs.Bool("confirm", false, "ask before each use")
-		pin := fs.Bool("pin", false, "require a PIN for each use")
+		alg := fs.String("algorithm", string(ECDSAP256), "")
+		auth := fs.String("auth", string(AuthNone), "")
+		reuse := fs.Duration("reuse", 0, "")
+		allowLocked := fs.Bool("allow-locked", false, "")
 		fs.Parse(args)
-		err = create(oneArg(fs), *conf, *pin)
+		err = create(oneArg(fs), Algorithm(*alg), *auth, *reuse, *allowLocked)
 	case "list":
-		newFlags(cmd).Parse(args)
-		err = list()
-	case "pubkey":
-		fs := newFlags(cmd)
+		asJSON := fs.Bool("json", false, "")
 		fs.Parse(args)
-		err = withKey(oneArg(fs), func(k *Key) error { fmt.Println(k.AuthorizedKey()); return nil })
+		err = list(*asJSON)
+	case "algorithms":
+		asJSON := fs.Bool("json", false, "")
+		fs.Parse(args)
+		err = algorithms(*asJSON)
+	case "pubkey":
+		fs.Parse(args)
+		var k *Key
+		if k, err = loadKey(oneArg(fs)); err == nil {
+			fmt.Println(k.AuthorizedKey())
+		}
+	case "rename":
+		fs.Parse(args)
+		if fs.NArg() != 2 {
+			fs.Usage()
+			os.Exit(2)
+		}
+		err = withDir(func(dir string) error { return Rename(dir, fs.Arg(0), fs.Arg(1)) })
+	case "certificate":
+		remove := fs.Bool("remove", false, "")
+		fs.Parse(args)
+		err = certificate(fs, *remove)
 	case "delete":
-		fs := newFlags(cmd)
-		force := fs.Bool("f", false, "do not ask for confirmation")
+		force := fs.Bool("f", false, "")
 		fs.Parse(args)
 		err = remove(oneArg(fs), *force)
 	case "help", "-h", "--help":
@@ -80,12 +113,6 @@ func main() {
 	}
 }
 
-func newFlags(name string) *flag.FlagSet {
-	fs := flag.NewFlagSet(name, flag.ExitOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
-	return fs
-}
-
 func oneArg(fs *flag.FlagSet) string {
 	if fs.NArg() != 1 {
 		fs.Usage()
@@ -94,19 +121,42 @@ func oneArg(fs *flag.FlagSet) string {
 	return fs.Arg(0)
 }
 
-func create(name string, conf, withPIN bool) error {
-	if !validName.MatchString(name) {
-		return fmt.Errorf("invalid key name %q (use letters, digits, '.', '_', '-')", name)
+func withDir(f func(string) error) error {
+	dir, err := storeDir()
+	if err != nil {
+		return err
+	}
+	return f(dir)
+}
+
+func loadKey(name string) (k *Key, err error) {
+	err = withDir(func(dir string) error { k, err = LoadKey(dir, name); return err })
+	return k, err
+}
+
+func create(name string, alg Algorithm, authName string, reuse time.Duration, allowLocked bool) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	auth, err := parseAuth(authName)
+	if err != nil {
+		return err
+	}
+	if _, err := alg.template(); err != nil {
+		return err
+	}
+	if reuse < 0 || (reuse > 0 && auth == AuthNone) {
+		return errors.New("-reuse needs an -auth other than none")
 	}
 	dir, err := storeDir()
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(dir + "/" + name + ".json"); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, name+".json")); err == nil {
 		return fmt.Errorf("key %q already exists", name)
 	}
 	var pin []byte
-	if withPIN {
+	if auth == AuthPIN {
 		if pin, err = newPIN(name); err != nil {
 			return err
 		}
@@ -117,11 +167,14 @@ func create(name string, conf, withPIN bool) error {
 		return err
 	}
 	defer t.Close()
-	pub, priv, err := t.CreateKey(pin)
+	pub, priv, err := t.CreateKey(alg, pin)
 	if err != nil {
 		return err
 	}
-	k := &Key{Name: name, Confirm: conf || withPIN, PIN: withPIN, Created: time.Now().UTC(), Public: pub, Private: priv}
+	k := &Key{
+		Name: name, Algorithm: alg, Auth: auth, Reuse: int(reuse / time.Second), AllowLocked: allowLocked,
+		Created: time.Now().UTC(), Public: pub, Private: priv,
+	}
 	if err := k.decode(); err != nil {
 		return err
 	}
@@ -155,7 +208,20 @@ func newPIN(name string) ([]byte, error) {
 	return pin, nil
 }
 
-func list() error {
+// keyInfo is the `list -json` schema, consumed by the GTK app.
+type keyInfo struct {
+	Name        string    `json:"name"`
+	Algorithm   Algorithm `json:"algorithm"`
+	Auth        Auth      `json:"auth"`
+	Reuse       int       `json:"reuse"`
+	AllowLocked bool      `json:"allowLocked"`
+	Fingerprint string    `json:"fingerprint"`
+	PublicKey   string    `json:"publicKey"`
+	Certificate string    `json:"certificate,omitempty"` // key ID of the attached certificate
+	Created     time.Time `json:"created"`
+}
+
+func list(asJSON bool) error {
 	dir, err := storeDir()
 	if err != nil {
 		return err
@@ -164,36 +230,88 @@ func list() error {
 	if err != nil {
 		return err
 	}
-	for _, k := range keys {
-		var flags []string
-		if k.PIN {
-			flags = append(flags, "pin")
-		} else if k.Confirm {
-			flags = append(flags, "confirm")
+	infos := make([]keyInfo, len(keys))
+	for i, k := range keys {
+		infos[i] = keyInfo{
+			Name: k.Name, Algorithm: k.Algorithm, Auth: k.Auth, Reuse: k.Reuse, AllowLocked: k.AllowLocked,
+			Fingerprint: ssh.FingerprintSHA256(k.sshPub), PublicKey: k.AuthorizedKey(), Created: k.Created,
 		}
-		if len(flags) == 0 {
-			flags = append(flags, "-")
+		if k.cert != nil {
+			infos[i].Certificate = sanitize(k.cert.KeyId, 64)
+			if infos[i].Certificate == "" {
+				infos[i].Certificate = "(no key ID)"
+			}
 		}
-		fmt.Printf("%-20s %-8s %s\n", k.Name, strings.Join(flags, ","), ssh.FingerprintSHA256(k.sshPub))
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(infos)
+	}
+	w := bufio.NewWriter(os.Stdout)
+	for _, k := range infos {
+		var extra []string
+		if k.Reuse > 0 {
+			extra = append(extra, "reuse "+(time.Duration(k.Reuse)*time.Second).String())
+		}
+		if k.AllowLocked {
+			extra = append(extra, "allow-locked")
+		}
+		if k.Certificate != "" {
+			extra = append(extra, "cert "+k.Certificate)
+		}
+		fmt.Fprintf(w, "%-20s %-10s %-7s %s %s\n", k.Name, k.Algorithm, k.Auth, k.Fingerprint, strings.Join(extra, ", "))
+	}
+	return w.Flush()
+}
+
+func algorithms(asJSON bool) error {
+	t, err := OpenTPM(tpmPath())
+	if err != nil {
+		return err
+	}
+	defer t.Close()
+	type algInfo struct {
+		Algorithm Algorithm `json:"algorithm"`
+		Supported bool      `json:"supported"`
+	}
+	infos := make([]algInfo, len(Algorithms))
+	for i, a := range Algorithms {
+		infos[i] = algInfo{a, t.Supported(a)}
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(infos)
+	}
+	for _, a := range infos {
+		status := "supported"
+		if !a.Supported {
+			status = "not supported by this TPM"
+		}
+		fmt.Printf("%-12s %s\n", a.Algorithm, status)
 	}
 	return nil
 }
 
-func withKey(name string, f func(*Key) error) error {
-	dir, err := storeDir()
+func certificate(fs *flag.FlagSet, remove bool) error {
+	if remove {
+		name := oneArg(fs)
+		return withDir(func(dir string) error { return SetCertificate(dir, name, nil) })
+	}
+	if fs.NArg() != 2 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	b, err := os.ReadFile(fs.Arg(1))
 	if err != nil {
 		return err
 	}
-	k, err := LoadKey(dir, name)
-	if err != nil {
-		return err
-	}
-	return f(k)
+	return withDir(func(dir string) error { return SetCertificate(dir, fs.Arg(0), b) })
 }
 
 func remove(name string, force bool) error {
 	dir, err := storeDir()
 	if err != nil {
+		return err
+	}
+	if _, err := LoadKey(dir, name); err != nil {
 		return err
 	}
 	if !force {
