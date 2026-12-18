@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.1.0 (2026-12-18)
+
+
+### Features
+
+* automated releases with static binaries, deb/rpm packages and installer ([31d0444](https://github.com/mayask/secretive-linux/commit/31d044498a3ce9aaff892bfa71d57ce8bbc92953))
+* notifications naming the target host or signing namespace and the process chain ([31d0444](https://github.com/mayask/secretive-linux/commit/31d044498a3ce9aaff892bfa71d57ce8bbc92953))
+* OpenSSH certificates, key rename and a GTK 4 key manager ([31d0444](https://github.com/mayask/secretive-linux/commit/31d044498a3ce9aaff892bfa71d57ce8bbc92953))
+* per-key authentication: confirm dialog, system password or fingerprint via polkit, TPM-enforced PIN ([31d0444](https://github.com/mayask/secretive-linux/commit/31d044498a3ce9aaff892bfa71d57ce8bbc92953))
+* remember authentication per key and refuse use while the session is locked ([31d0444](https://github.com/mayask/secretive-linux/commit/31d044498a3ce9aaff892bfa71d57ce8bbc92953))
+* secretive version command ([31d0444](https://github.com/mayask/secretive-linux/commit/31d044498a3ce9aaff892bfa71d57ce8bbc92953))
+* TPM-backed SSH agent with ECDSA P-256, P-384 and RSA 2048 keys ([31d0444](https://github.com/mayask/secretive-linux/commit/31d044498a3ce9aaff892bfa71d57ce8bbc92953))
+
+
+### Miscellaneous Chores
+
+* start at 0.1.0 ([136c332](https://github.com/mayask/secretive-linux/commit/136c332adeaab508d3d0c51073625179467fc633))
