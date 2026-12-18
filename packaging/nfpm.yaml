@@ -1,0 +1,42 @@
+# nfpm config for .deb and .rpm; packaging/build.sh sets ARCH and VERSION and
+# places the binary at build/secretive.
+name: secretive
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+maintainer: Maxim <mayask@users.noreply.github.com>
+description: |
+  SSH agent with keys generated inside, and never leaving, the TPM 2.0 chip.
+  A Linux counterpart to Secretive for macOS: per-key confirmation, system
+  authentication or TPM PIN, notifications, and a GTK key manager.
+homepage: https://github.com/mayask/secretive-linux
+contents:
+  - src: build/secretive
+    dst: /usr/bin/secretive
+    file_info: {mode: 0755}
+  - src: gui/secretive-gtk
+    dst: /usr/bin/secretive-gtk
+    file_info: {mode: 0755}
+  - src: gui/io.github.mayask.Secretive.desktop
+    dst: /usr/share/applications/io.github.mayask.Secretive.desktop
+  - src: contrib/secretive-agent.service
+    dst: /usr/lib/systemd/user/secretive-agent.service
+  - src: contrib/io.github.mayask.secretive.policy
+    dst: /usr/share/polkit-1/actions/io.github.mayask.secretive.policy
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
+overrides:
+  deb:
+    recommends:
+      - ssh-askpass-gnome | ssh-askpass
+      - libnotify-bin
+      - python3-gi
+      - gir1.2-gtk-4.0
+  rpm:
+    recommends:
+      - openssh-askpass
+      - libnotify
+      - python3-gobject
+      - gtk4

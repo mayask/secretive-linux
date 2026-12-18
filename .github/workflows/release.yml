@@ -1,32 +1,55 @@
 name: Release
-# Tag vX.Y.Z to publish a static linux/amd64 and linux/arm64 build with a
-# GitHub artifact attestation, so anyone can check a binary was built here
-# from that tag: gh attestation verify secretive-linux-amd64 -R mayask/secretive-linux
+# Every push to master updates a "release" pull request that bumps the
+# version and CHANGELOG.md from Conventional Commit messages (feat:, fix:, …).
+# Merging that pull request tags vX.Y.Z, creates the GitHub release, and the
+# build job attaches static binaries, .deb/.rpm packages and checksums.
 on:
   push:
-    tags: ['v*']
+    branches: [master]
 permissions:
   contents: write
+  pull-requests: write
   id-token: write
   attestations: write
 jobs:
-  release:
+  release-please:
     runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.rp.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name }}
+      version: ${{ steps.rp.outputs.version }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.release-please.outputs.version }}
+      TAG: ${{ needs.release-please.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Build
-        run: |
-          for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags=-s -buildvcs=true -o secretive-linux-$arch .
-          done
-          sha256sum secretive-linux-* > SHA256SUMS
-      - uses: actions/attest-build-provenance@v2
+      - name: Install swtpm
+        run: sudo apt-get update && sudo apt-get install -y swtpm
+      - name: Test
+        run: go test -count=1 ./...
+      - name: Build and package
+        run: packaging/build.sh "$VERSION"
+      - name: Attest build provenance
+        # Artifact attestations need a public repository (or GitHub Enterprise).
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v4
         with:
-          subject-path: secretive-linux-*
-      - name: Publish
+          subject-path: dist/*
+      - name: Upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --generate-notes secretive-linux-* SHA256SUMS gui/secretive-gtk gui/io.github.mayask.Secretive.desktop contrib/secretive-agent.service contrib/io.github.mayask.secretive.policy
+        run: gh release upload "$TAG" dist/* --clobber

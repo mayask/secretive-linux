@@ -35,9 +35,13 @@ const usage = `usage: secretive <command> [arguments]
   certificate NAME FILE      attach an OpenSSH certificate (offered alongside the key)
   certificate -remove NAME   detach it
   delete [-f] NAME           permanently destroy a key
+  version                    print the version
 
 Environment: SECRETIVE_TPM (default /dev/tpmrm0), SSH_ASKPASS.
 `
+
+// version is set at release build time with -ldflags "-X main.version=...".
+var version = "dev"
 
 func tpmPath() string {
 	if p := os.Getenv("SECRETIVE_TPM"); p != "" {
@@ -102,6 +106,8 @@ func main() {
 		force := fs.Bool("f", false, "")
 		fs.Parse(args)
 		err = remove(oneArg(fs), *force)
+	case "version", "--version":
+		fmt.Println("secretive", version)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:

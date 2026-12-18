@@ -24,9 +24,29 @@ with the Mac's Secure Enclave.
 
 ## Install
 
+Download from [Releases](https://github.com/mayask/secretive-linux/releases)
+(amd64 and arm64). The binary is fully static, so it runs on any Linux
+distribution with no dependencies.
+
+| You use | Download | Install |
+|---|---|---|
+| Debian, Ubuntu, Mint, Pop!_OS | `secretive_VERSION_amd64.deb` | `sudo apt install ./secretive_*.deb` |
+| Fedora, RHEL, openSUSE | `secretive-VERSION-1.x86_64.rpm` | `sudo dnf install ./secretive-*.rpm` |
+| Anything else, or no root | `secretive-VERSION-linux-amd64.tar.gz` | `tar xzf secretive-*.tar.gz && secretive-*/install.sh` |
+
+The packages install the agent as a systemd user service enabled for every
+user, the "Secretive" app, and the polkit action. `install.sh` installs into
+`~/.local` for the current user (`install.sh --uninstall` removes it again).
+`SHA256SUMS` lists the checksums. Builds of a public repository carry a GitHub
+artifact attestation:
+`gh attestation verify secretive-linux-amd64 -R mayask/secretive-linux`.
+
+From source:
+
 ```sh
 CGO_ENABLED=0 go build -trimpath -ldflags=-s -o ~/.local/bin/secretive .
 install -Dm644 contrib/secretive-agent.service ~/.config/systemd/user/secretive-agent.service
+sed -i "s|/usr/bin/secretive|$HOME/.local/bin/secretive|" ~/.config/systemd/user/secretive-agent.service
 systemctl --user enable --now secretive-agent
 # only for -auth user keys:
 sudo install -m644 contrib/io.github.mayask.secretive.policy /usr/share/polkit-1/actions/
@@ -102,6 +122,14 @@ install -Dm644 gui/io.github.mayask.Secretive.desktop ~/.local/share/application
 | OpenSSH certificates | Same |
 | Rename keys, public key files on disk | Same |
 | Attested release builds | Same (GitHub artifact attestation) |
+
+## Releases
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
+(`feat:`, `fix:`, `docs:` …). On every push to `master`, release-please keeps
+a release pull request up to date with the next version and the
+`CHANGELOG.md` entries. Merging it tags the release, publishes it on GitHub,
+and CI attaches the binaries, packages and checksums.
 
 ## Development
 
