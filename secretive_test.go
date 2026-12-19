@@ -565,6 +565,50 @@ func FuzzParseTarget(f *testing.F) {
 	})
 }
 
+func TestSetupSSHConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+	t.Setenv("SECRETIVE_TPM", filepath.Join(home, "no-tpm"))
+	cfg := filepath.Join(home, ".ssh", "config")
+
+	st, err := checkSetup()
+	if err != nil || st.SSHConfig || st.Agent || st.TPM {
+		t.Fatalf("fresh home: %+v, %v", st, err)
+	}
+	if err := fixSSHConfig(&st); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ = checkSetup(); !st.SSHConfig || st.OtherAgent != "" {
+		t.Fatalf("after fix: %+v", st)
+	}
+	if fi, _ := os.Stat(cfg); fi.Mode().Perm() != 0o600 {
+		t.Errorf("config mode %v", fi.Mode().Perm())
+	}
+	// Fixing again must not append a second block.
+	before, _ := os.ReadFile(cfg)
+	if err := fixSSHConfig(&st); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(cfg); !bytes.Equal(before, after) {
+		t.Error("fix appended twice")
+	}
+
+	// Another agent configured: report it, never overwrite it.
+	other := []byte("Host *\n  IdentityAgent = \"~/.1password/agent.sock\"\n")
+	os.WriteFile(cfg, other, 0o600)
+	st, _ = checkSetup()
+	if st.SSHConfig || st.OtherAgent != "~/.1password/agent.sock" {
+		t.Fatalf("other agent: %+v", st)
+	}
+	if err := fixSSHConfig(&st); err == nil {
+		t.Error("fix overrode another agent")
+	}
+	if after, _ := os.ReadFile(cfg); !bytes.Equal(other, after) {
+		t.Error("config with another agent was modified")
+	}
+}
+
 func TestSanitize(t *testing.T) {
 	// Control characters, and format characters such as the right-to-left
 	// override U+202E that can make a prompt read differently than it is.

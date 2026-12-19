@@ -28,9 +28,8 @@ systemctl --user enable --now secretive-agent.service
 
 echo "Installed $("$BIN/secretive" version) to $BIN; the agent is running."
 if [ ! -r /dev/tpmrm0 ] || [ ! -w /dev/tpmrm0 ]; then
-	echo "! No access to /dev/tpmrm0: sudo usermod -aG tss \"$USER\", log out and back in, then: systemctl --user restart secretive-agent"
+	echo "! No access to /dev/tpmrm0. Grant it to the user at the machine (needs root once):"
+	echo "    sudo install -m644 70-secretive-tpm.rules /usr/lib/udev/rules.d/ && sudo udevadm trigger -s tpmrm -c change"
 fi
-echo "Add to ~/.ssh/config:"
-echo "  Host *"
-echo "      IdentityAgent \${XDG_RUNTIME_DIR}/secretive/agent.sock"
 echo "For -auth user keys: sudo install -m644 io.github.mayask.secretive.policy /usr/share/polkit-1/actions/"
+echo "Next: open \"Secretive\" from the applications menu, or run: secretive setup"

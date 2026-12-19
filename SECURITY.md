@@ -34,6 +34,12 @@ not in public issues.
   must set. Where it doesn't, keys behave as if the session were unlocked.
 - **TPM owner hierarchy** is assumed to have an empty authorization (the
   default). Anyone who can clear the TPM can destroy, but not read, the keys.
+- **TPM device access.** The packages grant `/dev/tpmrm0` to the user at the
+  machine (udev `uaccess`) instead of requiring the `tss` group. Like `tss`
+  membership, this lets that user issue TPM commands, including ones that
+  could clear the TPM on systems where the lockout authorization is empty.
+  It does not let them use another user's keys: those need the key files,
+  which are mode 0600.
 - **Bus attacks.** An attacker with physical access to the TPM bus (discrete
   TPMs) can observe signatures and digests, not keys or PINs.
 

@@ -35,9 +35,24 @@ distribution with no dependencies.
 | Anything else, or no root | `secretive-VERSION-linux-amd64.tar.gz` | `tar xzf secretive-*.tar.gz && secretive-*/install.sh` |
 | Just the CLI | `secretive-linux-amd64` | `install -m755 secretive-linux-amd64 ~/.local/bin/secretive` |
 
-The packages install the agent as a systemd user service enabled for every
-user, the "Secretive" app, and the polkit action. `install.sh` installs into
-`~/.local` for the current user (`install.sh --uninstall` removes it again).
+The packages need no further steps. They install:
+
+- the agent, started at login for every user and right away for anyone
+  logged in;
+- TPM access for the user at the machine, through a udev `uaccess` rule like
+  the ones for cameras and sound cards, so no `tss` group or re-login is
+  needed;
+- the "Secretive" app and the polkit action.
+
+Then open **Secretive** from the applications menu. Like the macOS app on
+first launch, it shows what is still missing and a **Finish setup** button,
+which points ssh at the agent by adding an `IdentityAgent` block to
+`~/.ssh/config`. From a terminal, `secretive setup` checks the same things and
+`secretive setup -fix` applies them.
+
+`install.sh` installs into `~/.local` for the current user without root and
+prints the one root command needed for TPM access if there is none
+(`install.sh --uninstall` removes it again).
 `SHA256SUMS` lists the checksums. Builds of a public repository carry a GitHub
 artifact attestation:
 `gh attestation verify secretive-linux-amd64 -R mayask/secretive-linux`.
@@ -53,20 +68,15 @@ systemctl --user enable --now secretive-agent
 sudo install -m644 contrib/io.github.mayask.secretive.policy /usr/share/polkit-1/actions/
 ```
 
-Requirements:
+Then run `secretive setup -fix`. Without the udev rule from
+`packaging/70-secretive-tpm.rules`, join the `tss` group for TPM access.
 
-- Access to `/dev/tpmrm0`; on most distributions, join the `tss` group.
+Runtime requirements (the packages recommend them):
+
 - An askpass program: `openssh-askpass` on Fedora, `ssh-askpass-gnome` on
   Debian. Alternatively, point `SSH_ASKPASS` at one.
 - For `user` keys, a polkit authentication agent; desktop environments ship
   one. For fingerprints, enable fprintd in PAM.
-
-In `~/.ssh/config`:
-
-```
-Host *
-    IdentityAgent ${XDG_RUNTIME_DIR}/secretive/agent.sock
-```
 
 ## Usage
 
@@ -123,6 +133,7 @@ install -Dm644 gui/io.github.mayask.Secretive.desktop ~/.local/share/application
 | OpenSSH certificates | Same |
 | Rename keys, public key files on disk | Same |
 | Attested release builds | Same (GitHub artifact attestation) |
+| Installs its agent as a login item; setup screen with config snippets | Packages start the agent at login; app banner / `secretive setup -fix` writes the ssh config |
 
 ## Releases
 

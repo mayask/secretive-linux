@@ -20,6 +20,9 @@ import (
 
 const usage = `usage: secretive <command> [arguments]
 
+  setup [-fix] [-json]       check TPM access, agent and ssh configuration;
+                             -fix starts the agent at login and points
+                             ~/.ssh/config at it
   agent [-socket PATH]       run the SSH agent
                              (default $XDG_RUNTIME_DIR/secretive/agent.sock)
   create [options] NAME      create a key in the TPM
@@ -70,6 +73,11 @@ func main() {
 			log.SetFlags(0) // journald timestamps already
 		}
 		err = runAgent(*socket)
+	case "setup":
+		fix := fs.Bool("fix", false, "")
+		asJSON := fs.Bool("json", false, "")
+		fs.Parse(args)
+		err = setup(*asJSON, *fix)
 	case "create":
 		alg := fs.String("algorithm", string(ECDSAP256), "")
 		auth := fs.String("auth", string(AuthNone), "")

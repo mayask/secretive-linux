@@ -24,6 +24,8 @@ contents:
     dst: /usr/lib/systemd/user/secretive-agent.service
   - src: contrib/io.github.mayask.secretive.policy
     dst: /usr/share/polkit-1/actions/io.github.mayask.secretive.policy
+  - src: packaging/70-secretive-tpm.rules
+    dst: /usr/lib/udev/rules.d/70-secretive-tpm.rules
 scripts:
   postinstall: packaging/postinstall.sh
   preremove: packaging/preremove.sh
