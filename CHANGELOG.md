@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/mayask/secretive-linux/compare/v0.3.0...v0.3.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* setup reads the IdentityAgent ssh actually uses ([56ad94f](https://github.com/mayask/secretive-linux/commit/56ad94f01d0dd03f3ffa14b7e3e2ea955a0b69a0))
+
 ## [0.3.0](https://github.com/mayask/secretive-linux/compare/v0.2.0...v0.3.0) (2026-12-19)
 
 
