@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/mayask/secretive-linux/compare/v0.2.0...v0.3.0) (2026-12-19)
+
+
+### Features
+
+* default to P-384, add P-521 and RSA 3072, flag legacy keys ([745e93d](https://github.com/mayask/secretive-linux/commit/745e93d34642b07a47b742783b1e8eb3b12fd577))
+
 ## [0.2.0](https://github.com/mayask/secretive-linux/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
