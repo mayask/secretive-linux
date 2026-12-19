@@ -2,3 +2,4 @@
 /downloads/
 /dist/
 /build/
+__pycache__/
