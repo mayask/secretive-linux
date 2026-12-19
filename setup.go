@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,22 +39,25 @@ func checkSetup() (setupStatus, error) {
 		return st, err
 	}
 	st.ConfigPath = filepath.Join(home, ".ssh", "config")
-	b, err := os.ReadFile(st.ConfigPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(st.ConfigPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return st, nil
+		}
 		return st, err
 	}
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	for sc.Scan() {
-		f := strings.Fields(strings.ReplaceAll(sc.Text(), "=", " "))
-		if len(f) < 2 || !strings.EqualFold(f[0], "IdentityAgent") {
-			continue
-		}
-		v := strings.Trim(strings.Join(f[1:], " "), `"`)
-		if v == st.Socket || v == "${XDG_RUNTIME_DIR}/secretive/agent.sock" {
-			st.SSHConfig = true
-		} else if st.OtherAgent == "" {
-			st.OtherAgent = v
-		}
+	// Let ssh resolve the config, as it would for an ordinary host: Host and
+	// Match blocks, Include, first-match-wins and ~/${VAR} expansion. Host
+	// patterns such as "*-ro" do not apply to it.
+	out, err := exec.Command("ssh", "-F", st.ConfigPath, "-G", "secretive-setup.invalid").Output()
+	if err != nil {
+		return st, fmt.Errorf("ssh -G: %w", err)
+	}
+	switch v := sshOption(out, "identityagent"); v {
+	case st.Socket:
+		st.SSHConfig = true
+	case "":
+	default:
+		st.OtherAgent = v
 	}
 	return st, nil
 }
@@ -129,16 +130,21 @@ func setup(asJSON, fix bool) error {
 	return nil
 }
 
-// firstKex returns the key exchange first in ssh -G output, the one ssh
-// prefers and so negotiates with any server that supports it.
-func firstKex(cfg []byte) string {
+// sshOption returns the value of option name in ssh -G output.
+func sshOption(cfg []byte, name string) string {
 	for line := range strings.Lines(string(cfg)) {
-		if v, ok := strings.CutPrefix(line, "kexalgorithms "); ok {
-			first, _, _ := strings.Cut(strings.TrimSpace(v), ",")
-			return first
+		if v, ok := strings.CutPrefix(line, name+" "); ok {
+			return strings.TrimSpace(v)
 		}
 	}
 	return ""
+}
+
+// firstKex returns the key exchange first in ssh -G output, the one ssh
+// prefers and so negotiates with any server that supports it.
+func firstKex(cfg []byte) string {
+	first, _, _ := strings.Cut(sshOption(cfg, "kexalgorithms"), ",")
+	return first
 }
 
 // postQuantumKex reports the hybrid ML-KEM and Streamlined NTRU Prime key

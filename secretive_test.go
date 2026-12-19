@@ -623,11 +623,12 @@ func TestSetupSSHConfig(t *testing.T) {
 		t.Error("fix appended twice")
 	}
 
-	// Another agent configured: report it, never overwrite it.
-	other := []byte("Host *\n  IdentityAgent = \"~/.1password/agent.sock\"\n")
+	// A host-specific agent does not count; the catch-all one does: report
+	// it, never overwrite it.
+	other := []byte("Host *-ro\n  IdentityAgent none\nHost *\n  IdentityAgent = \"/opt/1password/agent.sock\"\n")
 	os.WriteFile(cfg, other, 0o600)
 	st, _ = checkSetup()
-	if st.SSHConfig || st.OtherAgent != "~/.1password/agent.sock" {
+	if st.SSHConfig || st.OtherAgent != "/opt/1password/agent.sock" {
 		t.Fatalf("other agent: %+v", st)
 	}
 	if err := fixSSHConfig(&st); err == nil {
