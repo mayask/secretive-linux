@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/mayask/secretive-linux/compare/v0.1.0...v0.2.0) (2026-12-19)
+
+
+### Features
+
+* set up on install like the macOS app ([54bf977](https://github.com/mayask/secretive-linux/commit/54bf97731beb3561865aff2c4eb26f98f4274e8d))
+
 ## 0.1.0 (2026-12-18)
 
 
