@@ -19,7 +19,7 @@ for ARCH in amd64 arm64; do
 	cp "$bin" "$stage/secretive"
 	cp gui/secretive-gtk gui/io.github.mayask.Secretive.desktop \
 		contrib/secretive-agent.service contrib/io.github.mayask.secretive.policy \
-		packaging/install.sh packaging/70-secretive-tpm.rules README.md SECURITY.md "$stage/"
+		packaging/install.sh packaging/70-secretive-tpm.rules README.md SECURITY.md LICENSE "$stage/"
 	if [ -f CHANGELOG.md ]; then cp CHANGELOG.md "$stage/"; fi
 	tar -C "$(dirname "$stage")" --owner=0 --group=0 -czf "dist/secretive-$VERSION-linux-$ARCH.tar.gz" "secretive-$VERSION"
 	rm -rf "$(dirname "$stage")"

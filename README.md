@@ -148,3 +148,7 @@ and CI attaches the binaries, packages and checksums.
 `go test ./...` runs against a private swtpm instance, so it needs `swtpm`
 installed; TPM tests are skipped without it. CI runs the tests with the race
 detector, then fuzzes the signing-request parser and runs `govulncheck`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

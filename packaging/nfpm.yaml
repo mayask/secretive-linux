@@ -11,7 +11,11 @@ description: |
   A Linux counterpart to Secretive for macOS: per-key confirmation, system
   authentication or TPM PIN, notifications, and a GTK key manager.
 homepage: https://github.com/mayask/secretive-linux
+license: MIT
 contents:
+  - src: LICENSE
+    dst: /usr/share/doc/secretive/copyright
+    file_info: {mode: 0644}
   - src: build/secretive
     dst: /usr/bin/secretive
     file_info: {mode: 0755}
