@@ -22,11 +22,28 @@ type Algorithm string
 const (
 	ECDSAP256 Algorithm = "ecdsa-p256"
 	ECDSAP384 Algorithm = "ecdsa-p384"
+	ECDSAP521 Algorithm = "ecdsa-p521"
 	RSA2048   Algorithm = "rsa-2048"
+	RSA3072   Algorithm = "rsa-3072"
 )
 
-// Algorithms lists the supported key types, preferred first.
-var Algorithms = []Algorithm{ECDSAP256, ECDSAP384, RSA2048}
+// Algorithms lists the supported key types, preferred first; create picks
+// the first one the TPM supports. P-384 leads: NSA's December 2026 advisory
+// and the browser root programs are retiring 256-bit ECC.
+var Algorithms = []Algorithm{ECDSAP384, ECDSAP521, RSA3072, ECDSAP256, RSA2048}
+
+// Legacy reports key types kept for servers and TPMs that lack the others:
+// 256-bit ECC (being retired, see above) and RSA 2048 (112-bit security,
+// disallowed by NIST after 2030).
+func (a Algorithm) Legacy() bool { return a == ECDSAP256 || a == RSA2048 }
+
+var curves = map[Algorithm]tpm2.TPMECCCurve{
+	ECDSAP256: tpm2.TPMECCNistP256,
+	ECDSAP384: tpm2.TPMECCNistP384,
+	ECDSAP521: tpm2.TPMECCNistP521,
+}
+
+var rsaBits = map[Algorithm]tpm2.TPMIRSAKeyBits{RSA2048: 2048, RSA3072: 3072}
 
 // attrs make a key non-exportable: fixedTPM and fixedParent forbid
 // duplication, sensitiveDataOrigin means the TPM generated the private key.
@@ -42,12 +59,7 @@ var attrs = tpm2.TPMAObject{
 // template returns the public template for a. The signing scheme is left
 // NULL so each Sign call names its hash (RSA keys sign SHA-256 and SHA-512).
 func (a Algorithm) template() (tpm2.TPMTPublic, error) {
-	switch a {
-	case ECDSAP256, ECDSAP384:
-		curve := tpm2.TPMECCNistP256
-		if a == ECDSAP384 {
-			curve = tpm2.TPMECCNistP384
-		}
+	if curve, ok := curves[a]; ok {
 		return tpm2.TPMTPublic{
 			Type:             tpm2.TPMAlgECC,
 			NameAlg:          tpm2.TPMAlgSHA256,
@@ -60,7 +72,8 @@ func (a Algorithm) template() (tpm2.TPMTPublic, error) {
 			}),
 			Unique: tpm2.NewTPMUPublicID(tpm2.TPMAlgECC, &tpm2.TPMSECCPoint{}),
 		}, nil
-	case RSA2048:
+	}
+	if bits, ok := rsaBits[a]; ok {
 		return tpm2.TPMTPublic{
 			Type:             tpm2.TPMAlgRSA,
 			NameAlg:          tpm2.TPMAlgSHA256,
@@ -68,7 +81,7 @@ func (a Algorithm) template() (tpm2.TPMTPublic, error) {
 			Parameters: tpm2.NewTPMUPublicParms(tpm2.TPMAlgRSA, &tpm2.TPMSRSAParms{
 				Symmetric: tpm2.TPMTSymDefObject{Algorithm: tpm2.TPMAlgNull},
 				Scheme:    tpm2.TPMTRSAScheme{Scheme: tpm2.TPMAlgNull},
-				KeyBits:   2048,
+				KeyBits:   bits,
 			}),
 			Unique: tpm2.NewTPMUPublicID(tpm2.TPMAlgRSA, &tpm2.TPM2BPublicKeyRSA{}),
 		}, nil
@@ -137,6 +150,16 @@ func (t *TPM) Supported(a Algorithm) bool {
 	defer t.mu.Unlock()
 	_, err = tpm2.TestParms{Parameters: tpm2.TPMTPublicParms{Type: tmpl.Type, Parameters: tmpl.Parameters}}.Execute(t.dev)
 	return err == nil
+}
+
+// Preferred is the first of Algorithms the TPM supports, or "" if none.
+func (t *TPM) Preferred() Algorithm {
+	for _, a := range Algorithms {
+		if t.Supported(a) {
+			return a
+		}
+	}
+	return ""
 }
 
 // session returns an HMAC session salted with the SRK, so authorization
@@ -278,6 +301,8 @@ func PublicKey(pub []byte) (crypto.PublicKey, error) {
 			curve = elliptic.P256()
 		case tpm2.TPMECCNistP384:
 			curve = elliptic.P384()
+		case tpm2.TPMECCNistP521:
+			curve = elliptic.P521()
 		default:
 			return nil, fmt.Errorf("unsupported curve %v", params.CurveID)
 		}

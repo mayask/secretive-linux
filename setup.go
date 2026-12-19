@@ -21,6 +21,7 @@ type setupStatus struct {
 	Agent      bool   `json:"agent"`      // the agent answers on its socket
 	SSHConfig  bool   `json:"sshConfig"`  // ~/.ssh/config points IdentityAgent at it
 	OtherAgent string `json:"otherAgent"` // IdentityAgent already set to something else
+	Kex        string `json:"kex"`        // key exchange ssh offers first; "" if ssh is missing
 	Socket     string `json:"socket"`
 	ConfigPath string `json:"configPath"`
 }
@@ -28,6 +29,9 @@ type setupStatus struct {
 func checkSetup() (setupStatus, error) {
 	st := setupStatus{Socket: defaultSocket()}
 	st.TPM = syscall.Access(tpmPath(), 0o6) == nil // R_OK|W_OK
+	if out, err := exec.Command("ssh", "-G", "secretive-setup.invalid").Output(); err == nil {
+		st.Kex = firstKex(out)
+	}
 	if c, err := net.DialTimeout("unix", st.Socket, time.Second); err == nil {
 		c.Close()
 		st.Agent = true
@@ -113,7 +117,34 @@ func setup(asJSON, fix bool) error {
 			fmt.Println("        secretive setup -fix")
 		}
 	}
+	switch {
+	case st.Kex == "":
+	case postQuantumKex(st.Kex):
+		fmt.Printf("ok      ssh key exchange is post-quantum (%s)\n", st.Kex)
+	default:
+		fmt.Printf("WARNING ssh key exchange is not post-quantum (%s)\n", st.Kex)
+		fmt.Println("        sessions recorded today could be decrypted by a future quantum computer;")
+		fmt.Println("        use OpenSSH 9.0 or later without a KexAlgorithms override")
+	}
 	return nil
+}
+
+// firstKex returns the key exchange first in ssh -G output, the one ssh
+// prefers and so negotiates with any server that supports it.
+func firstKex(cfg []byte) string {
+	for line := range strings.Lines(string(cfg)) {
+		if v, ok := strings.CutPrefix(line, "kexalgorithms "); ok {
+			first, _, _ := strings.Cut(strings.TrimSpace(v), ",")
+			return first
+		}
+	}
+	return ""
+}
+
+// postQuantumKex reports the hybrid ML-KEM and Streamlined NTRU Prime key
+// exchanges, which protect sessions against later quantum decryption.
+func postQuantumKex(name string) bool {
+	return strings.HasPrefix(name, "mlkem") || strings.HasPrefix(name, "sntrup")
 }
 
 // fixSSHConfig points ssh at the agent unless it already is, or already

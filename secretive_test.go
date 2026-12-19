@@ -164,8 +164,11 @@ func TestAlgorithms(t *testing.T) {
 	}{
 		{ECDSAP256, 0, ssh.KeyAlgoECDSA256},
 		{ECDSAP384, 0, ssh.KeyAlgoECDSA384},
+		{ECDSAP521, 0, ssh.KeyAlgoECDSA521},
 		{RSA2048, agent.SignatureFlagRsaSha256, ssh.KeyAlgoRSASHA256},
 		{RSA2048, agent.SignatureFlagRsaSha512, ssh.KeyAlgoRSASHA512},
+		{RSA3072, agent.SignatureFlagRsaSha256, ssh.KeyAlgoRSASHA256},
+		{RSA3072, agent.SignatureFlagRsaSha512, ssh.KeyAlgoRSASHA512},
 	}
 	keys := map[Algorithm]*Key{}
 	for _, c := range cases {
@@ -176,6 +179,10 @@ func TestAlgorithms(t *testing.T) {
 		if k == nil {
 			k = f.create(t, strings.ReplaceAll(string(c.alg), "-", ""), c.alg, AuthNone, "", nil)
 			keys[c.alg] = k
+			// decode derives the stored type from the key itself.
+			if k.Algorithm != c.alg {
+				t.Errorf("created %s, key reports %s", c.alg, k.Algorithm)
+			}
 		}
 		data := []byte("payload for " + c.sigType)
 		sig, err := f.client.SignWithFlags(k.sshPub, data, c.flags)
@@ -195,8 +202,30 @@ func TestAlgorithms(t *testing.T) {
 	}
 
 	listed, err := f.client.List()
-	if err != nil || len(listed) != 3 {
+	if err != nil || len(listed) != len(keys) {
 		t.Fatalf("List = %v, %v", listed, err)
+	}
+	if got := f.tpm.Preferred(); got != ECDSAP384 {
+		t.Errorf("Preferred = %s, want ecdsa-p384", got)
+	}
+}
+
+func TestPostQuantumKex(t *testing.T) {
+	cases := []struct {
+		cfg, first string
+		pq         bool
+	}{
+		{"user maxim\nkexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256\n", "mlkem768x25519-sha256", true},
+		{"kexalgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256\n", "sntrup761x25519-sha512@openssh.com", true},
+		// PQ offered but not first: a server supporting both picks classical.
+		{"kexalgorithms curve25519-sha256,mlkem768x25519-sha256\n", "curve25519-sha256", false},
+		{"hostkeyalgorithms ssh-ed25519\n", "", false},
+	}
+	for _, c := range cases {
+		first := firstKex([]byte(c.cfg))
+		if first != c.first || postQuantumKex(first) != c.pq {
+			t.Errorf("%q: first %q pq %v", c.cfg, first, postQuantumKex(first))
+		}
 	}
 }
 

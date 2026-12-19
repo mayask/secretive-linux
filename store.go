@@ -3,7 +3,6 @@ package main
 import (
 	"crypto"
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
@@ -98,12 +97,9 @@ func (k *Key) decode() error {
 	// The stored algorithm is informational; the key itself is authoritative.
 	switch p := pub.(type) {
 	case *rsa.PublicKey:
-		k.Algorithm = RSA2048
+		k.Algorithm = Algorithm(fmt.Sprintf("rsa-%d", p.N.BitLen()))
 	case *ecdsa.PublicKey:
-		k.Algorithm = ECDSAP256
-		if p.Curve == elliptic.P384() {
-			k.Algorithm = ECDSAP384
-		}
+		k.Algorithm = Algorithm(fmt.Sprintf("ecdsa-p%d", p.Curve.Params().BitSize))
 	}
 	k.pub, k.sshPub = pub, sshPub
 	return nil

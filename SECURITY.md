@@ -20,6 +20,15 @@ not in public issues.
 
 ## Limits
 
+- **Quantum computers.** Every key type a TPM 2.0 chip can hold (ECDSA, RSA)
+  falls to a large enough quantum computer. NSA's December 2026 advisory
+  asks for an immediate move off 256-bit ECC, so new keys default to P-384
+  and P-256 and RSA 2048 are marked legacy. No TPM signs with ML-DSA yet.
+  OpenSSH 10.6's post-quantum `ssh-mldsa44-ed25519` keys would have to live
+  in software (at best sealed to the TPM), where same-user malware can copy
+  them; secretive does not offer them. Session confidentiality is the ssh client's key exchange, not
+  the agent's: `secretive setup` warns when ssh does not prefer a
+  post-quantum one (ML-KEM or NTRU Prime hybrids).
 - **Same-user malware.** A process running as you can use the agent like
   `ssh` does. `pin` keys are the only mode the TPM itself enforces. `confirm`
   and `user` are enforced by the agent, and their setting lives in your

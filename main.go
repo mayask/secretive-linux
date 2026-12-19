@@ -26,7 +26,9 @@ const usage = `usage: secretive <command> [arguments]
   agent [-socket PATH]       run the SSH agent
                              (default $XDG_RUNTIME_DIR/secretive/agent.sock)
   create [options] NAME      create a key in the TPM
-      -algorithm A           ecdsa-p256 (default), ecdsa-p384, rsa-2048
+      -algorithm A           ecdsa-p384, ecdsa-p521, rsa-3072, ecdsa-p256 (legacy),
+                             rsa-2048 (legacy); default: the first of these
+                             the TPM supports
       -auth A                before each use: none (default), confirm (dialog),
                              user (password/fingerprint via polkit), pin (TPM PIN)
       -reuse DURATION        let one authentication cover uses for DURATION (e.g. 5m)
@@ -79,7 +81,7 @@ func main() {
 		fs.Parse(args)
 		err = setup(*asJSON, *fix)
 	case "create":
-		alg := fs.String("algorithm", string(ECDSAP256), "")
+		alg := fs.String("algorithm", "", "")
 		auth := fs.String("auth", string(AuthNone), "")
 		reuse := fs.Duration("reuse", 0, "")
 		allowLocked := fs.Bool("allow-locked", false, "")
@@ -156,8 +158,10 @@ func create(name string, alg Algorithm, authName string, reuse time.Duration, al
 	if err != nil {
 		return err
 	}
-	if _, err := alg.template(); err != nil {
-		return err
+	if alg != "" {
+		if _, err := alg.template(); err != nil {
+			return err
+		}
 	}
 	if reuse < 0 || (reuse > 0 && auth == AuthNone) {
 		return errors.New("-reuse needs an -auth other than none")
@@ -169,6 +173,21 @@ func create(name string, alg Algorithm, authName string, reuse time.Duration, al
 	if _, err := os.Stat(filepath.Join(dir, name+".json")); err == nil {
 		return fmt.Errorf("key %q already exists", name)
 	}
+	t, err := OpenTPM(tpmPath())
+	if err != nil {
+		return err
+	}
+	defer t.Close()
+	if alg == "" {
+		if alg = t.Preferred(); alg == "" {
+			return errors.New("this TPM supports none of the key types")
+		}
+	} else if !t.Supported(alg) {
+		return fmt.Errorf("this TPM does not support %s (see secretive algorithms)", alg)
+	}
+	if alg.Legacy() {
+		fmt.Fprintf(os.Stderr, "secretive: warning: %s is a legacy key type; prefer ecdsa-p384 where the TPM and servers allow it\n", alg)
+	}
 	var pin []byte
 	if auth == AuthPIN {
 		if pin, err = newPIN(name); err != nil {
@@ -176,11 +195,6 @@ func create(name string, alg Algorithm, authName string, reuse time.Duration, al
 		}
 		defer clear(pin)
 	}
-	t, err := OpenTPM(tpmPath())
-	if err != nil {
-		return err
-	}
-	defer t.Close()
 	pub, priv, err := t.CreateKey(alg, pin)
 	if err != nil {
 		return err
@@ -226,6 +240,7 @@ func newPIN(name string) ([]byte, error) {
 type keyInfo struct {
 	Name        string    `json:"name"`
 	Algorithm   Algorithm `json:"algorithm"`
+	Legacy      bool      `json:"legacy"`
 	Auth        Auth      `json:"auth"`
 	Reuse       int       `json:"reuse"`
 	AllowLocked bool      `json:"allowLocked"`
@@ -247,7 +262,7 @@ func list(asJSON bool) error {
 	infos := make([]keyInfo, len(keys))
 	for i, k := range keys {
 		infos[i] = keyInfo{
-			Name: k.Name, Algorithm: k.Algorithm, Auth: k.Auth, Reuse: k.Reuse, AllowLocked: k.AllowLocked,
+			Name: k.Name, Algorithm: k.Algorithm, Legacy: k.Algorithm.Legacy(), Auth: k.Auth, Reuse: k.Reuse, AllowLocked: k.AllowLocked,
 			Fingerprint: ssh.FingerprintSHA256(k.sshPub), PublicKey: k.AuthorizedKey(), Created: k.Created,
 		}
 		if k.cert != nil {
@@ -263,6 +278,9 @@ func list(asJSON bool) error {
 	w := bufio.NewWriter(os.Stdout)
 	for _, k := range infos {
 		var extra []string
+		if k.Legacy {
+			extra = append(extra, "legacy key type")
+		}
 		if k.Reuse > 0 {
 			extra = append(extra, "reuse "+(time.Duration(k.Reuse)*time.Second).String())
 		}
@@ -286,10 +304,11 @@ func algorithms(asJSON bool) error {
 	type algInfo struct {
 		Algorithm Algorithm `json:"algorithm"`
 		Supported bool      `json:"supported"`
+		Legacy    bool      `json:"legacy"`
 	}
 	infos := make([]algInfo, len(Algorithms))
 	for i, a := range Algorithms {
-		infos[i] = algInfo{a, t.Supported(a)}
+		infos[i] = algInfo{a, t.Supported(a), a.Legacy()}
 	}
 	if asJSON {
 		return json.NewEncoder(os.Stdout).Encode(infos)
@@ -298,6 +317,9 @@ func algorithms(asJSON bool) error {
 		status := "supported"
 		if !a.Supported {
 			status = "not supported by this TPM"
+		}
+		if a.Legacy {
+			status += " (legacy)"
 		}
 		fmt.Printf("%-12s %s\n", a.Algorithm, status)
 	}
